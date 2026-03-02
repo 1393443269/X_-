@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能资产设备管理平台</title>
+    <!-- 外部依赖 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- 高德地图Web SDK 【替换成自己的KEY！】 -->
+    <script type="text/javascript" src="https://webapi.amap.com/maps?v=2.0&key=你的高德地图Web端密钥"></script>
+    <style>
+        /* 基础样式 */
+        .sidebar-transition { transition: all 0.3s ease; }
+        .card-hover { transition: all 0.3s ease; }
+        .card-hover:hover { transform: translateY(-5px); box-shadow: 0 12px 20px -8px rgba(0, 0, 0, 0.15); }
+        .map-container { height: 400px; }
+        #map { height: 100%; width: 100%; border-radius: 0.5rem; }
+
+        /* 公司LOGO样式 - 适配桌面/移动端 */
+        .company-logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 4px;
+            object-fit: cover;
+            border: 2px solid rgba(255,255,255,0.8);
+        }
+        .md\:company-logo {
+            width: 48px;
+            height: 48px;
+        }
+
+        /* 动态UI - 页面切换淡入淡出动画 */
+        .page-section { 
+            position: relative;
+            opacity: 1;
+            visibility: visible;
+            transition: all 0.4s ease-in-out;
+        }
+        .page-section.hidden { 
+            opacity: 0;
+            visibility: hidden;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+        }
+
+        /* 动态UI - 导航栏滚动效果 */
+        .nav-scrolled { 
+            background: linear-gradient(to right, #1e40af, #4338ca) !important;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1) !important;
+        }
+
+        /* 动态UI - 按钮/开关交互反馈 */
+        .btn-animate { transition: all 0.2s ease; }
+        .btn-animate:active { transform: scale(0.96); }
+        .toggle-animate { transition: all 0.3s ease; }
+
+        /* 动态UI - 模态框淡入淡出+缩放 */
+        .modal-animate { transition: all 0.3s ease; }
+        .modal-animate.hidden { opacity: 0; visibility: hidden; }
+        .modal-content-animate { transition: all 0.3s ease; transform: scale(1); }
+        .modal-animate.hidden .modal-content-animate { transform: scale(0.95); }
+
+        /* 动态UI - 表格行hover过渡 */
+        .table-row-animate { transition: background-color 0.2s ease; }
+        .table-row-animate:hover { background-color: #f8fafc; }
+
+        /* 日志面板样式 */
+        .log-panel { transition: all 0.4s ease; max-height: 400px; }
+        .log-panel.collapsed { max-height: 48px; }
+        .log-item { font-size: 13px; line-height: 1.6; padding: 4px 8px; border-radius: 4px; margin-bottom: 4px; }
+        .log-info { background-color: #e2e8f0; color: #334155; }
+        .log-success { background-color: #dcfce7; color: #166534; }
+        .log-warning { background-color: #fffbeb; color: #92400e; }
+        .log-scroll { height: 300px; overflow-y: auto; scrollbar-width: thin; }
+        .log-scroll::-webkit-scrollbar { width: 4px; }
+        .log-scroll::-webkit-scrollbar-thumb { background-color: #94a3b8; border-radius: 2px; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen relative pb-20">
+    <!-- 导航栏 - 新增公司LOGO + 滚动动态效果 -->
+    <nav class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white p-4 shadow-lg sticky top-0 z-50 transition-all 0.3s ease">
+        <div class="container mx-auto flex justify-between items-center">
+            <!-- 左侧：LOGO + 平台标题（自适应） -->
+            <div class="flex items-center space-x-3">
+                <!-- 公司LOGO - 替换src为你的LOGO图片地址即可 -->
+                <img src="F:\github\text\aaae860bc353d698dae2cc55ad0ae453.jpg" alt="公司LOGO" class="company-logo md:company-logo">
+                <h1 class="text-xl font-bold md:text-2xl">智能资产设备管理平台</h1>
+            </div>
+            <div class="hidden md:flex space-x-6">
+                <a href="#" class="nav-link hover:text-blue-200 transition" data-target="dashboard"><i class="fas fa-home mr-1"></i>仪表盘</a>
+                <a href="#" class="nav-link hover:text-blue-200 transition" data-target="assets"><i class="fas fa-laptop mr-1"></i>设备管理</a>
+                <a href="#" class="nav-link hover:text-blue-200 transition" data-target="iot"><i class="fas fa-microchip mr-1"></i>物联网</a>
+                <a href="#" class="nav-link hover:text-blue-200 transition" data-target="location"><i class="fas fa-map-marker-alt mr-1"></i>位置管理</a>
+            </div>
+            <button id="menu-toggle" class="md:hidden text-white btn-animate">
+                <i class="fas fa-bars text-xl"></i>
+            </button>
+        </div>
+    </nav>
+
+    <!-- 移动端菜单 -->
+    <div id="mobile-menu" class="md:hidden bg-blue-600 text-white p-4 hidden">
+        <div class="flex flex-col space-y-3">
+            <a href="#" class="nav-link py-2 hover:bg-blue-700 rounded px-3 btn-animate" data-target="dashboard"><i class="fas fa-home mr-2"></i>仪表盘</a>
+            <a href="#" class="nav-link py-2 hover:bg-blue-700 rounded px-3 btn-animate" data-target="assets"><i class="fas fa-laptop mr-2"></i>设备管理</a>
+            <a href="#" class="nav-link py-2 hover:bg-blue-700 rounded px-3 btn-animate" data-target="iot"><i class="fas fa-microchip mr-2"></i>物联网</a>
+            <a href="#" class="nav-link py-2 hover:bg-blue-700 rounded px-3 btn-animate" data-target="location"><i class="fas fa-map-marker-alt mr-2"></i>位置管理</a>
+        </div>
+    </div>
+
+    <!-- 主内容区 -->
+    <div class="container mx-auto px-4 py-6">
+        <!-- 仪表盘页面 -->
+        <section id="dashboard" class="page-section">
+            <div class="mb-8">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6">系统概览</h2>
+            <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl shadow-sm p-6 mb-6 border border-blue-100">
+                <h3 class="text-xl font-bold text-blue-700">Hello World 👋</h3>
+                <p class="text-gray-600 mt-2">欢迎使用智能资产设备管理平台</p >
+                </div>
+                <!-- 统计卡片 - 数字计数动效 -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                    <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                        <div class="flex items-center">
+                            <div class="p-3 bg-blue-100 rounded-lg mr-4">
+                                <i class="fas fa-laptop text-blue-600 text-2xl"></i>
+                            </div>
+                            <div>
+                                <p class="text-gray-500 text-sm">总设备数</p>
+                                <p class="text-2xl font-bold count-num" data-target="56">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                        <div class="flex items-center">
+                            <div class="p-3 bg-green-100 rounded-lg mr-4">
+                                <i class="fas fa-microchip text-green-600 text-2xl"></i>
+                            </div>
+                            <div>
+                                <p class="text-gray-500 text-sm">在线设备</p>
+                                <p class="text-2xl font-bold count-num" data-target="48">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                        <div class="flex items-center">
+                            <div class="p-3 bg-yellow-100 rounded-lg mr-4">
+                                <i class="fas fa-exclamation-triangle text-yellow-600 text-2xl"></i>
+                            </div>
+                            <div>
+                                <p class="text-gray-500 text-sm">告警设备</p>
+                                <p class="text-2xl font-bold count-num" data-target="3">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                        <div class="flex items-center">
+                            <div class="p-3 bg-purple-100 rounded-lg mr-4">
+                                <i class="fas fa-map-marker-alt text-purple-600 text-2xl"></i>
+                            </div>
+                            <div>
+                                <p class="text-gray-500 text-sm">位置点</p>
+                                <p class="text-2xl font-bold count-num" data-target="8">0</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- 图表区域 -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                    <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                        <h3 class="text-lg font-semibold mb-4">设备状态分布</h3>
+                        <canvas id="statusChart" height="300"></canvas>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                        <h3 class="text-lg font-semibold mb-4">设备类型统计</h3>
+                        <canvas id="typeChart" height="300"></canvas>
+                    </div>
+                </div>
+                <!-- 最近活动 -->
+                <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                    <h3 class="text-lg font-semibold mb-4">最近操作记录</h3>
+                    <div class="space-y-4" id="recent-activities">
+                        <div class="p-3 border rounded-lg table-row-animate">
+                            <p class="text-sm font-medium">添加设备</p>
+                            <p class="text-xs text-gray-500">DEV003 - 实验室服务器 | 2025-10-28 14:30</p>
+                        </div>
+                        <div class="p-3 border rounded-lg table-row-animate">
+                            <p class="text-sm font-medium">设备告警</p>
+                            <p class="text-xs text-gray-500">IOT001 - 温湿度传感器超阈值 | 2025-10-28 09:45</p>
+                        </div>
+                        <div class="p-3 border rounded-lg table-row-animate">
+                            <p class="text-sm font-medium">添加位置点</p>
+                            <p class="text-xs text-gray-500">3楼会议室 | 2025-10-27 16:20</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 设备管理页面 -->
+        <section id="assets" class="page-section hidden">
+            <div class="mb-6 flex flex-col md:flex-row md:items-center md:justify-between">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4 md:mb-0">设备资产管理</h2>
+                <div class="flex flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-3">
+                    <input type="text" id="search-assets" placeholder="搜索设备/ID/位置..." class="px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 btn-animate">
+                    <button id="add-asset-btn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition flex items-center btn-animate">
+                        <i class="fas fa-plus mr-2"></i>添加设备
+                    </button>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl shadow-md overflow-hidden card-hover">
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">设备ID</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">名称</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">类型</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">位置</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">状态</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">最后更新</th>
+                                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="assets-table-body" class="bg-white divide-y divide-gray-200">
+                            <tr class="table-row-animate">
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">DEV001</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">办公电脑-01</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">计算机</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">1楼办公区</td>
+                                <td class="px-6 py-4 whitespace-nowrap"><span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">在线</span></td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">2025-10-28 10:20</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                    <a href="#" class="text-blue-600 hover:text-blue-900 mr-3 btn-animate">编辑</a>
+                                    <a href="#" class="text-red-600 hover:text-red-900 btn-animate">删除</a>
+                                </td>
+                            </tr>
+                            <tr class="table-row-animate">
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">DEV002</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">温湿度传感器-01</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">物联网设备</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">2楼实验室</td>
+                                <td class="px-6 py-4 whitespace-nowrap"><span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-yellow-100 text-yellow-800">告警</span></td>
+                                <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">2025-10-28 09:45</td>
+                                <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                    <a href="#" class="text-blue-600 hover:text-blue-900 mr-3 btn-animate">编辑</a>
+                                    <a href="#" class="text-red-600 hover:text-red-900 btn-animate">删除</a>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 物联网页面 -->
+        <section id="iot" class="page-section hidden">
+            <div class="mb-6">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6">物联网设备管理</h2>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+                    <div class="lg:col-span-2 bg-white rounded-xl shadow-md p-6 card-hover">
+                        <h3 class="text-lg font-semibold mb-4">设备监控面板</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                            <div class="border rounded-lg p-4 card-hover">
+                                <h4 class="font-medium mb-2">温度传感器</h4>
+                                <div class="flex items-center">
+                                    <i class="fas fa-thermometer-half text-red-500 text-2xl mr-3"></i>
+                                    <span class="text-2xl font-bold" id="temp-value">24.5°C</span>
+                                </div>
+                            </div>
+                            <div class="border rounded-lg p-4 card-hover">
+                                <h4 class="font-medium mb-2">湿度传感器</h4>
+                                <div class="flex items-center">
+                                    <i class="fas fa-tint text-blue-500 text-2xl mr-3"></i>
+                                    <span class="text-2xl font-bold" id="humidity-value">65%</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="h-64">
+                            <canvas id="sensorChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                        <h3 class="text-lg font-semibold mb-4">设备控制</h3>
+                        <div class="space-y-4">
+                            <div class="flex items-center justify-between p-3 border rounded-lg table-row-animate">
+                                <span>空调系统</span>
+                                <label class="relative inline-flex items-center cursor-pointer toggle-animate">
+                                    <input type="checkbox" class="sr-only peer dev-toggle" checked data-name="空调系统">
+                                    <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                                </label>
+                            </div>
+                            <div class="flex items-center justify-between p-3 border rounded-lg table-row-animate">
+                                <span>照明系统</span>
+                                <label class="relative inline-flex items-center cursor-pointer toggle-animate">
+                                    <input type="checkbox" class="sr-only peer dev-toggle" data-name="照明系统">
+                                    <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                                </label>
+                            </div>
+                            <div class="flex items-center justify-between p-3 border rounded-lg table-row-animate">
+                                <span>安全门禁</span>
+                                <label class="relative inline-flex items-center cursor-pointer toggle-animate">
+                                    <input type="checkbox" class="sr-only peer dev-toggle" checked data-name="安全门禁">
+                                    <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+                                </label>
+                            </div>
+                        </div>
+                        <h3 class="text-lg font-semibold mt-6 mb-4">设备列表</h3>
+                        <div class="space-y-3" id="iot-devices-list">
+                            <div class="p-3 border rounded-lg flex justify-between items-center table-row-animate">
+                                <div>
+                                    <p class="font-medium">传感器-01</p>
+                                    <p class="text-xs text-gray-500">ID: IOT001 | 实验室</p>
+                                </div>
+                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">在线</span>
+                            </div>
+                            <div class="p-3 border rounded-lg flex justify-between items-center table-row-animate">
+                                <div>
+                                    <p class="font-medium">门禁控制器-02</p>
+                                    <p class="text-xs text-gray-500">ID: IOT002 | 大门入口</p>
+                                </div>
+                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">在线</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 位置管理页面 - 高德地图已接入 -->
+        <section id="location" class="page-section hidden">
+            <div class="mb-6">
+                <h2 class="text-2xl font-bold text-gray-800 mb-6">位置信息管理</h2>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-2">
+                        <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                            <h3 class="text-lg font-semibold mb-4">设备位置地图</h3>
+                            <div class="map-container">
+                                <div id="map"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="bg-white rounded-xl shadow-md p-6 mb-6 card-hover">
+                            <h3 class="text-lg font-semibold mb-4">位置点管理</h3>
+                            <button id="add-location-btn" class="w-full bg-green-600 hover:bg-green-700 text-white py-2 px-4 rounded-lg mb-4 transition flex items-center justify-center btn-animate">
+                                <i class="fas fa-plus mr-2"></i>添加位置点
+                            </button>
+                            <div class="space-y-3 max-h-96 overflow-y-auto" id="locations-list">
+                                <div class="p-3 border rounded-lg flex justify-between items-center table-row-animate">
+                                    <span>1楼办公区</span>
+                                    <div>
+                                        <a href="#" class="text-blue-600 hover:text-blue-900 mr-2 btn-animate"><i class="fas fa-edit text-sm"></i></a>
+                                        <a href="#" class="text-red-600 hover:text-red-900 btn-animate"><i class="fas fa-trash text-sm"></i></a>
+                                    </div>
+                                </div>
+                                <div class="p-3 border rounded-lg flex justify-between items-center table-row-animate">
+                                    <span>2楼实验室</span>
+                                    <div>
+                                        <a href="#" class="text-blue-600 hover:text-blue-900 mr-2 btn-animate"><i class="fas fa-edit text-sm"></i></a>
+                                        <a href="#" class="text-red-600 hover:text-red-900 btn-animate"><i class="fas fa-trash text-sm"></i></a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+                            <h3 class="text-lg font-semibold mb-4">位置设备统计</h3>
+                            <div class="space-y-3">
+                                <div class="flex justify-between table-row-animate p-2 rounded">
+                                    <span>办公区</span>
+                                    <span class="font-medium">15台设备</span>
+                                </div>
+                                <div class="flex justify-between table-row-animate p-2 rounded">
+                                    <span>仓库区</span>
+                                    <span class="font-medium">8台设备</span>
+                                </div>
+                                <div class="flex justify-between table-row-animate p-2 rounded">
+                                    <span>会议室</span>
+                                    <span class="font-medium">12台设备</span>
+                                </div>
+                                <div class="flex justify-between table-row-animate p-2 rounded">
+                                    <span>实验室</span>
+                                    <span class="font-medium">6台设备</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- 添加设备模态框 - 淡入淡出+缩放动画 -->
+    <div id="add-asset-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center modal-animate hidden z-50">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-md mx-4 modal-content-animate">
+            <div class="p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-xl font-semibold">添加新设备</h3>
+                    <button id="close-asset-modal" class="text-gray-500 hover:text-gray-700 btn-animate">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <form id="asset-form">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">设备名称 *</label>
+                            <input type="text" id="asset-name" required class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 btn-animate">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">设备类型 *</label>
+                            <select id="asset-type" required class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 btn-animate">
+                                <option value="">请选择设备类型</option>
+                                <option value="计算机">计算机</option>
+                                <option value="服务器">服务器</option>
+                                <option value="物联网设备">物联网设备</option>
+                                <option value="办公设备">办公设备</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">设备位置 *</label>
+                            <select id="asset-location" required class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 btn-animate">
+                                <option value="">请选择位置</option>
+                                <option value="1楼办公区">1楼办公区</option>
+                                <option value="2楼实验室">2楼实验室</option>
+                                <option value="3楼会议室">3楼会议室</option>
+                                <option value="地下仓库区">地下仓库区</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">备注信息</label>
+                            <textarea id="asset-desc" rows="3" class="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 btn-animate" placeholder="请输入设备备注（选填）"></textarea>
+                        </div>
+                        <div class="pt-4">
+                            <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-lg transition btn-animate">
+                                提交添加
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全局操作日志面板 - 可折叠+分类记录 -->
+    <div class="fixed bottom-0 left-0 right-0 bg-white shadow-lg z-40 log-panel collapsed border-t border-gray-200">
+        <div class="container mx-auto px-4">
+            <div class="flex justify-between items-center py-2 cursor-pointer" id="log-toggle">
+                <h4 class="font-medium flex items-center"><i class="fas fa-history mr-2 text-blue-600"></i>操作日志 <span class="text-xs bg-blue-100 text-blue-600 px-2 py-0.5 rounded ml-2" id="log-count">0</span></h4>
+                <i class="fas fa-chevron-down text-gray-500 transition-transform 0.3s" id="log-icon"></i>
+            </div>
+            <div class="log-scroll p-2 mt-2" id="log-container">
+                <!-- 日志动态生成 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 核心交互JS代码 - 含地图/日志/动态UI -->
+    <script>
+        // 全局变量
+        let logCount = 0;
+        const logContainer = document.getElementById('log-container');
+        const logCountEl = document.getElementById('log-count');
+
+        // 页面加载完成后执行
+        document.addEventListener('DOMContentLoaded', function() {
+            // 初始化日志 - 系统启动
+            addLog('系统启动，加载公司LOGO完成', 'info');
+            // 初始化数字计数动效
+            initCountAnimation();
+            // 初始化导航栏滚动效果
+            initNavScroll();
+            // 初始化移动端菜单
+            initMobileMenu();
+            // 初始化页面切换（带日志）
+            initPageSwitch();
+            // 初始化添加设备模态框（带日志）
+            initAssetModal();
+            // 初始化物联网设备开关（带日志）
+            initIotToggle();
+            // 初始化图表
+            initCharts();
+            // 初始化高德地图（点位标注+信息窗）
+            initAMap();
+            // 初始化日志面板折叠
+            initLogPanel();
+        });
+
+        // 1. 高德地图初始化 - 点位标注+信息窗+地图缩放
+        function initAMap() {
+            // 初始化地图，中心点设为【北京市】（可自行修改经纬度）
+            const map = new AMap.Map('map', {
+                zoom: 16, // 缩放级别
+                center: [116.397428, 39.90923], // 北京经纬度
+                resizeEnable: true
+            });
+            // 添加地图控件
+            map.addControl(new AMap.Scale());
+            map.addControl(new AMap.ToolBar({ position: 'RB' }));
+
+            // 位置点数据（与页面位置对应，可自行添加/修改经纬度）
+            const locationPoints = [
+                { name: '1楼办公区', lnglat: [116.397428, 39.90923], devCount: 15 },
+                { name: '2楼实验室', lnglat: [116.398428, 39.90923], devCount: 6 },
+                { name: '3楼会议室', lnglat: [116.397428, 39.91023], devCount: 12 },
+                { name: '地下仓库区', lnglat: [116.398428, 39.91023], devCount: 8 }
+            ];
+
+            // 循环添加点位标注和信息窗
+            locationPoints.forEach(point => {
+                // 创建标注
+                const marker = new AMap.Marker({
+                    position: point.lnglat,
+                    title: point.name,
+                    icon: new AMap.Icon({
+                        size: new AMap.Size(32, 32),
+                        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png',
+                        imageSize: new AMap.Size(32, 32)
+                    })
+                });
+                map.add(marker);
+
+                // 创建信息窗
+                const infoWindow = new AMap.InfoWindow({
+                    content: `<div style="padding: 8px;">
+                                <h5 style="margin:0;font-size:14px;">${point.name}</h5>
+                                <p style="margin:4px 0 0;font-size:12px;color:#666;">设备数量：${point.devCount}台</p>
+                              </div>`,
+                    offset: new AMap.Pixel(0, -20)
+                });
+
+                // 标注点击事件 - 打开信息窗
+                marker.on('click', () => {
+                    infoWindow.open(map, point.lnglat);
+                    addLog(`查看地图点位：${point.name}`, 'info');
+                });
+            });
+            addLog('高德地图初始化完成，加载4个位置点位', 'success');
+        }
+
+        // 2. 日志添加函数 - 分类（info/success/warning）+ 时间戳
+        function addLog(content, type) {
+            logCount++;
+            // 格式化时间戳：YYYY-MM-DD HH:MM:SS
+            const now = new Date();
+            const time = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,0)}-${String(now.getDate()).padStart(2,0)} ${String(now.getHours()).padStart(2,0)}:${String(now.getMinutes()).padStart(2,0)}:${String(now.getSeconds()).padStart(2,0)}`;
+            // 创建日志项
+            const logItem = document.createElement('div');
+            logItem.className = `log-item log-${type}`;
+            logItem.innerHTML = `[${time}] ${content}`;
+            // 添加到日志容器（置顶）
+            logContainer.insertBefore(logItem, logContainer.firstChild);
+            // 更新日志计数
+            logCountEl.innerText = logCount;
+        }
+
+        // 3. 日志面板折叠/展开
+        function initLogPanel() {
+            const logToggle = document.getElementById('log-toggle');
+            const logPanel = document.querySelector('.log-panel');
+            const logIcon = document.getElementById('log-icon');
+            logToggle.addEventListener('click', () => {
+                logPanel.classList.toggle('collapsed');
+                logIcon.classList.toggle('rotate-180');
+            });
+        }
+
+        // 4. 数字计数动效 - 仪表盘统计数字从0平滑涨到目标值
+        function initCountAnimation() {
+            const countNums = document.querySelectorAll('.count-num');
+            countNums.forEach(num => {
+                const target = parseInt(num.getAttribute('data-target'));
+                let current = 0;
+                const step = Math.ceil(target / 50); // 分50步完成，平滑度可调
+                const timer = setInterval(() => {
+                    current += step;
+                    if (current >= target) {
+                        num.innerText = target;
+                        clearInterval(timer);
+                    } else {
+                        num.innerText = current;
+                    }
+                }, 15); // 每15ms一步
+            });
+        }
+
+        // 5. 导航栏滚动效果 - 滚动后导航栏加深+阴影
+        function initNavScroll() {
+            const nav = document.querySelector('nav');
+            window.addEventListener('scroll', () => {
+                if (window.scrollY > 50) {
+                    nav.classList.add('nav-scrolled');
+                } else {
+                    nav.classList.remove('nav-scrolled');
+                }
+            });
+        }
+
+        // 6. 移动端菜单
+        function initMobileMenu() {
+            const menuToggle = document.getElementById('menu-toggle');
+            const mobileMenu = document.getElementById('mobile-menu');
+            menuToggle.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+                addLog('移动端菜单展开/收起', 'info');
+            });
+        }
+
+        // 7. 页面切换 - 带淡入淡出动画+日志
+        function initPageSwitch() {
+            const navLinks = document.querySelectorAll('.nav-link');
+            const pageSections = document.querySelectorAll('.page-section');
+            navLinks.forEach(link => {
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    // 隐藏所有页面
+                    pageSections.forEach(section => {
+                        section.classList.add('hidden');
+                    });
+                    // 显示目标页面
+                    const target = this.getAttribute('data-target');
+                    const targetEl = document.getElementById(target);
+                    targetEl.classList.remove('hidden');
+                    // 收起移动端菜单
+                    document.getElementById('mobile-menu').classList.add('hidden');
+                    // 添加日志
+                    const pageName = this.innerText.replace(/\s+/g, '');
+                    addLog(`切换到【${pageName}】页面`, 'info');
+                });
+            });
+        }
+
+        // 8. 添加设备模态框 - 带动画+日志+表单提交
+        function initAssetModal() {
+            const addAssetBtn = document.getElementById('add-asset-btn');
+            const addAssetModal = document.getElementById('add-asset-modal');
+            const closeAssetModal = document.getElementById('close-asset-modal');
+            const assetForm = document.getElementById('asset-form');
+            const assetName = document.getElementById('asset-name');
+
+            // 打开模态框
+            addAssetBtn.addEventListener('click', () => {
+                addAssetModal.classList.remove('hidden');
+                assetForm.reset();
+                addLog('打开【添加设备】模态框', 'info');
+            });
+
+            // 关闭模态框（按钮）
+            closeAssetModal.addEventListener('click', () => {
+                addAssetModal.classList.add('hidden');
+                addLog('关闭【添加设备】模态框', 'info');
+            });
+
+            // 关闭模态框（遮罩层）
+            addAssetModal.addEventListener('click', (e) => {
+                if (e.target === addAssetModal) {
+                    addAssetModal.classList.add('hidden');
+                    addLog('点击遮罩层关闭【添加设备】模态框', 'info');
+                }
+            });
+
+            // 表单提交（模拟）
+            assetForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const name = assetName.value;
+                const type = document.getElementById('asset-type').value;
+                const location = document.getElementById('asset-location').value;
+                addAssetModal.classList.add('hidden');
+                addLog(`成功添加设备：【${name}】- ${type} - ${location}`, 'success');
+                alert(`设备【${name}】添加成功！\n类型：${type}\n位置：${location}`);
+                this.reset();
+            });
+        }
+
+        // 9. 物联网设备开关 - 状态切换+日志
+        function initIotToggle() {
+            const toggles = document.querySelectorAll('.dev-toggle');
+            toggles.forEach(toggle => {
+                toggle.addEventListener('change', () => {
+                    const name = toggle.getAttribute('data-name');
+                    const status = toggle.checked ? '开启' : '关闭';
+                    addLog(`物联网设备【${name}】${status}`, toggle.checked ? 'success' : 'warning');
+                });
+            });
+        }
+
+        // 10. 图表初始化 - Chart.js带动画
+        function initCharts() {
+            // 设备状态分布（饼图）
+            new Chart(document.getElementById('statusChart'), {
+                type: 'pie',
+                data: {
+                    labels: ['在线', '离线', '告警', '维护'],
+                    datasets: [{
+                        label: '设备数量',
+                        data: [48, 5, 3, 0],
+                        backgroundColor: ['#10b981', '#6b7280', '#f59e0b', '#6366f1'],
+                        borderWidth: 0,
+                        hoverOffset: 10 // 鼠标hover偏移
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 1500 } // 加载动画
+                }
+            });
+
+            // 设备类型统计（柱状图）
+            new Chart(document.getElementById('typeChart'), {
+                type: 'bar',
+                data: {
+                    labels: ['计算机', '服务器', '物联网设备', '办公设备'],
+                    datasets: [{
+                        label: '设备数量',
+                        data: [25, 8, 15, 8],
+                        backgroundColor: '#3b82f6',
+                        borderRadius: 4,
+                        hoverBackgroundColor: '#2563eb'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 1500 },
+                    scales: { y: { beginAtZero: true } }
+                }
+            });
+
+            // 传感器数据（折线图）
+            new Chart(document.getElementById('sensorChart'), {
+                type: 'line',
+                data: {
+                    labels: ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'],
+                    datasets: [
+                        {
+                            label: '温度(°C)',
+                            data: [22.5, 23.8, 25.2, 24.8, 24.5, 23.9],
+                            borderColor: '#ef4444',
+                            tension: 0.3,
+                            fill: false,
+                            pointRadius: 4,
+                            pointHoverRadius: 6
+                        },
+                        {
+                            label: '湿度(%)',
+                            data: [62, 63, 68, 66, 65, 64],
+                            borderColor: '#3b82f6',
+                            tension: 0.3,
+                            fill: false,
+                            pointRadius: 4,
+                            pointHoverRadius: 6
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 1500 },
+                    scales: { y: { beginAtZero: false } }
+                }
+            });
+            addLog('图表初始化完成，加载3个数据图表', 'success');
+        }
+    </script>
+</body>
+</html>
